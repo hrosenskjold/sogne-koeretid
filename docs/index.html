@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Køretid fra sogne til 33 byer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root {
+  /* Layout: fast sidepanel til venstre (valg, nøgletal, signatur), kortet fylder resten. Ét lyst tema med vilje. */
+  color-scheme: light;
+  --sea: #e9eef2;        /* kortets baggrund (hav) */
+  --panel: #fbfcfd;
+  --ink: #14212e;
+  --ink-2: #51606f;
+  --line: #d6dee5;
+  --accent: #d9480f;     /* valgt by / fremhævet sogn */
+  --blue-deep: #0e3d7e;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--panel); color: var(--ink); font: 14px/1.45 var(--font-body); }
+.app { display: grid; grid-template-columns: 372px 1fr; height: 100%; }
+aside { display: flex; flex-direction: column; gap: 20px; padding: 22px 22px 16px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--panel); }
+h1 { font: 700 26px/1.1 var(--font-display); margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+.lede { margin: 6px 0 0; color: var(--ink-2); }
+label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); }
+select, input[type=search] { font: 500 15px var(--font-body); color: var(--ink); padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; width: 100%; }
+select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.controls { display: flex; flex-direction: column; gap: 12px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tile { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fff; }
+.tile b { display: block; font: 700 26px/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+.tile span { color: var(--ink-2); font-size: 12.5px; }
+h2 { font: 600 12px var(--font-body); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 0 0 8px; }
+.bands { display: flex; flex-direction: column; gap: 4px; }
+.band { display: grid; grid-template-columns: 14px 84px 1fr 118px; gap: 7px; white-space: nowrap; align-items: center; font-variant-numeric: tabular-nums; font-size: 13px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(20,33,46,.18); }
+.bar { height: 10px; background: #edf1f4; border-radius: 0 4px 4px 0; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--ink-2); border-radius: 0 4px 4px 0; }
+.band .v { text-align: right; color: var(--ink-2); }
+.detail { border-top: 1px solid var(--line); padding-top: 16px; min-height: 190px; }
+.detail h3 { font: 700 19px/1.2 var(--font-display); margin: 0; }
+.detail .sub { color: var(--ink-2); margin: 2px 0 10px; }
+.detail ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.detail li { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+.detail li.sel { font-weight: 600; color: var(--accent); }
+.detail li button { all: unset; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.detail li button:hover { text-decoration-color: currentColor; }
+.hint { color: var(--ink-2); }
+.linkbtn { all: unset; cursor: pointer; color: var(--ink-2); text-decoration: underline; font-size: 12.5px; margin-top: 8px; display: inline-block; }
+footer { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12px; line-height: 1.5; }
+#map { height: 100%; min-height: 0; background: var(--sea); }
+.leaflet-container { font-family: var(--font-body); background: var(--sea); }
+.leaflet-tooltip { font: 13px/1.35 var(--font-body); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 8px rgba(20,33,46,.14); padding: 6px 9px; }
+.leaflet-tooltip b { font-weight: 600; }
+.leaflet-tooltip.city { font-weight: 600; padding: 2px 7px; }
+.leaflet-tooltip.citysel { font-weight: 600; background: var(--accent); color: #fff; border-color: var(--accent); padding: 2px 7px; }
+.leaflet-tooltip.citysel::before { display: none; }
+#status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-2); z-index: 500; pointer-events: none; }
+.mapwrap { position: relative; min-height: 0; }
+@media (max-width: 820px) {
+  html, body { height: auto; }
+  .app { grid-template-columns: 1fr; height: auto; }
+  aside { border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; overflow: visible; }
+  .mapwrap { height: 78vh; order: -1; border-bottom: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <header>
+      <h1>Køretid fra sogne til 33 byer</h1>
+      <p class="lede">Køretid i bil fra midtpunktet af hvert af Danmarks 2.097 sogne.</p>
+    </header>
+
+    <div class="controls">
+      <label class="field" for="by">Vis køretid til
+        <select id="by"></select>
+      </label>
+      <label class="field" for="soeg">Find sogn
+        <input type="search" id="soeg" list="sogneliste" placeholder="Skriv et sognenavn" autocomplete="off">
+        <datalist id="sogneliste"></datalist>
+      </label>
+    </div>
+
+    <div class="tiles">
+      <div class="tile"><b id="t1">–</b><span id="t1l">af befolkningen inden for 30 min</span></div>
+      <div class="tile"><b id="t2">–</b><span>gennemsnitlig køretid pr. indbygger</span></div>
+    </div>
+
+    <section>
+      <h2>Indbyggere efter køretid</h2>
+      <div class="bands" id="bands"></div>
+    </section>
+
+    <section class="detail" id="detail"></section>
+
+    <footer id="kilder"></footer>
+  </aside>
+  <div class="mapwrap">
+    <div id="status">Henter kortet …</div>
+    <div id="map"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0f4a96", "#0a2f63"];
+const BREAKS_NEAR = [10, 20, 30, 45, 60, 90];              // nærmeste by
+const BREAKS_CITY = [15, 30, 60, 90, 120, 180, 240];       // én bestemt by
+const nf = new Intl.NumberFormat("da-DK");
+const fmtMin = m => m == null ? "ingen rute" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} t ${String(m % 60).padStart(2, "0")} min`;
+const fmtPop = p => p >= 1e6 ? (p / 1e6).toLocaleString("da-DK", { maximumFractionDigits: 2 }) + " mio." : nf.format(p);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+let sogne = [], byer = [], meta = {}, valgt = -1, fastholdt = null, hover = null;
+let map, lag, byMarkers = [];
+
+const breaks = () => valgt < 0 ? BREAKS_NEAR : BREAKS_CITY;
+const colors = () => { const n = breaks().length + 1; return n === 8 ? RAMP : RAMP.filter((_, i) => i !== 5); };
+const tid = s => valgt < 0 ? s.min : s.t[valgt];
+function klasse(m) { const b = breaks(); let i = 0; while (i < b.length && m >= b[i]) i++; return i; }
+const farve = s => { const m = tid(s); return m == null ? "#c9ced3" : colors()[klasse(m)]; };
+
+function stil(s) {
+  const frem = s === fastholdt || s === hover;
+  return { fillColor: farve(s), fillOpacity: 1, color: frem ? "#d9480f" : "#ffffff", weight: frem ? 2.5 : 0.35, opacity: frem ? 1 : 0.7 };
+}
+
+function tegnPanel() {
+  const b = breaks(), c = colors(), sum = new Array(b.length + 1).fill(0);
+  let tot = 0, vaegt = 0, inden30 = 0;
+  for (const s of sogne) {
+    const m = tid(s); if (m == null) continue;
+    sum[klasse(m)] += s.p; tot += s.p; vaegt += s.p * m; if (m < 30) inden30 += s.p;
+  }
+  document.getElementById("t1").textContent = Math.round(100 * inden30 / tot) + " %";
+  document.getElementById("t1l").textContent = valgt < 0 ? "af befolkningen har under 30 min til nærmeste by" : `af befolkningen har under 30 min til ${byer[valgt].navn}`;
+  document.getElementById("t2").textContent = fmtMin(Math.round(vaegt / tot));
+  const max = Math.max(...sum);
+  document.getElementById("bands").innerHTML = sum.map((v, i) => {
+    const lab = i === 0 ? `under ${b[0]} min` : i === b.length ? `over ${b[i - 1]} min` : `${b[i - 1]}–${b[i]} min`;
+    return `<div class="band" title="${lab}: ${nf.format(v)} indbyggere"><span class="sw" style="background:${c[i]}"></span><span>${lab}</span>
+      <span class="bar"><i style="width:${(100 * v / max).toFixed(1)}%"></i></span><span class="v">${fmtPop(v)} · ${Math.round(100 * v / tot)} %</span></div>`;
+  }).join("");
+}
+
+function tegnDetalje() {
+  const s = fastholdt || hover, el = document.getElementById("detail");
+  if (!s) {
+    el.innerHTML = `<h2>Sogn</h2><p class="hint">Peg på et sogn for at se køretiderne. Klik for at holde det fast. Klik på en by på kortet for at vælge den.</p>`;
+    return;
+  }
+  const r = s.t.map((m, i) => ({ m, i })).filter(x => x.m != null).sort((a, b) => a.m - b.m);
+  let vis = r.slice(0, 6);
+  if (valgt >= 0 && !vis.some(x => x.i === valgt)) vis = vis.slice(0, 5).concat(r.filter(x => x.i === valgt));
+  el.innerHTML = `<h2>${fastholdt ? "Fastholdt sogn" : "Sogn"}</h2><h3>${esc(s.n)}</h3>
+    <div class="sub">Sognekode ${s.k} · ${nf.format(s.p)} indbyggere</div>
+    <ol>${vis.map(x => `<li class="${x.i === valgt ? "sel" : ""}"><button type="button" data-by="${x.i}">${esc(byer[x.i].navn)}</button><span>${fmtMin(x.m)}</span></li>`).join("")}</ol>
+    ${fastholdt ? `<button type="button" class="linkbtn" id="slip">Slip sognet</button>` : ""}`;
+}
+
+function opdater() {
+  lag.eachLayer(l => l.setStyle(stil(l.sogn)));
+  byMarkers.forEach((m, i) => {
+    const on = i === valgt;
+    m.setStyle({ radius: on ? 7 : 4.5, fillColor: on ? "#d9480f" : "#ffffff", color: on ? "#ffffff" : "#14212e", weight: on ? 2 : 1.5 });
+    m.unbindTooltip();
+    m.bindTooltip(byer[i].navn, on ? { permanent: true, direction: "top", offset: [0, -8], className: "citysel" } : { direction: "top", offset: [0, -5], className: "city" });
+    if (on) m.bringToFront();
+  });
+  document.getElementById("by").value = String(valgt);
+  tegnPanel(); tegnDetalje();
+}
+function vaelgBy(i) { valgt = i; opdater(); }
+function fremhaev(l) { if (l) { l.setStyle(stil(l.sogn)); if (l.sogn === fastholdt || l.sogn === hover) l.bringToFront(); } }
+function lagFor(s) { let r = null; lag.eachLayer(l => { if (l.sogn === s) r = l; }); return r; }
+function fasthold(s) {
+  const gl = fastholdt; fastholdt = s === gl ? null : s;
+  if (gl) fremhaev(lagFor(gl)); if (fastholdt) fremhaev(lagFor(fastholdt));
+  byMarkers.forEach(m => m.bringToFront()); tegnDetalje();
+}
+
+async function start() {
+  const [a, b] = await Promise.all([fetch("sogne.json").then(r => r.json()), fetch("byer.json").then(r => r.json())]);
+  meta = b.find(x => x.meta) || {}; byer = b.filter(x => !x.meta);
+  sogne = a; for (const s of sogne) { const v = s.t.filter(x => x != null); s.min = v.length ? Math.min(...v) : null; }
+
+  const sel = document.getElementById("by");
+  sel.innerHTML = `<option value="-1">Nærmeste af de 33 byer</option>` +
+    byer.map((x, i) => ({ x, i })).sort((p, q) => p.x.navn.localeCompare(q.x.navn, "da")).map(o => `<option value="${o.i}">${esc(o.x.navn)}</option>`).join("");
+  sel.addEventListener("change", () => vaelgBy(+sel.value));
+
+  const navne = new Map();
+  for (const s of sogne) navne.set(`${s.n} (${s.k})`, s);
+  document.getElementById("sogneliste").innerHTML = [...navne.keys()].sort((p, q) => p.localeCompare(q, "da")).map(n => `<option value="${esc(n)}"></option>`).join("");
+  document.getElementById("soeg").addEventListener("change", e => {
+    const s = navne.get(e.target.value); if (!s) return;
+    if (fastholdt !== s) fasthold(s);
+    map.fitBounds(lagFor(s).getBounds(), { maxZoom: 11, padding: [60, 60] });
+  });
+
+  map = L.map("map", { renderer: L.canvas({ padding: 0.3 }), zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false, minZoom: 6, maxZoom: 13 });
+  lag = L.geoJSON(sogne.map(s => ({ type: "Feature", properties: {}, geometry: s.g, sogn: s })), {
+    style: f => stil(f.sogn),
+    onEachFeature(f, l) {
+      l.sogn = f.sogn;
+      l.bindTooltip(() => `<b>${esc(l.sogn.n)}</b><br>${fmtMin(tid(l.sogn))} til ${valgt < 0 ? esc(byer[l.sogn.t.indexOf(l.sogn.min)].navn) : esc(byer[valgt].navn)}<br>${nf.format(l.sogn.p)} indbyggere`, { sticky: true, direction: "right", offset: [12, 0] });
+      l.on("mouseover", () => { hover = l.sogn; fremhaev(l); if (!fastholdt) tegnDetalje(); });
+      l.on("mouseout", () => { hover = null; fremhaev(l); if (!fastholdt) tegnDetalje(); });
+      l.on("click", () => fasthold(l.sogn));
+    }
+  }).addTo(map);
+  const pane = map.createPane("byer"); pane.style.zIndex = 450;
+  const svg = L.svg({ pane: "byer" }).addTo(map);
+  byMarkers = byer.map((x, i) => L.circleMarker([x.lat, x.lon], { renderer: svg, pane: "byer", fillOpacity: 1 }).addTo(map).on("click", () => vaelgBy(i === valgt ? -1 : i)));
+  map.fitBounds(lag.getBounds(), { padding: [12, 12] });
+  map.setMaxBounds(lag.getBounds().pad(0.4));
+
+  document.getElementById("detail").addEventListener("click", e => {
+    const by = e.target.closest("[data-by]"); if (by) vaelgBy(+by.dataset.by);
+    if (e.target.id === "slip") fasthold(fastholdt);
+  });
+  document.getElementById("kilder").innerHTML =
+    `Sognegrænser: DAGI, Datafordeleren. Indbyggertal: Danmarks Statistik, tabel SOGN1, 1. januar ${esc(meta.aar || "")}. ` +
+    (meta.kilde === "google" ? "Køretid: Google Maps Distance Matrix."
+      : "Køretid: OSRM på vejnettet fra OpenStreetMap (© OpenStreetMap-bidragydere), uden trængsel og inklusive færgeoverfarter.");
+  document.getElementById("status").remove();
+  opdater();
+}
+start().catch(e => { document.getElementById("status").textContent = "Kortet kunne ikke hentes: " + e.message; });
+</script>
+</body>
+</html>
