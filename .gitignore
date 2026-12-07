@@ -3,3 +3,5 @@ output/*.shp
 output/*.dbf
 output/*.shx
 __pycache__/
+output/*.cpg
+output/*.prj
